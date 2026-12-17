@@ -1,5 +1,10 @@
 use std::env;
+extern crate dotenv;
+use dotenv::dotenv;
 
+use domparser;
+
+use serenity::all::ModelError::EmbedTooLarge;
 use serenity::async_trait;
 use serenity::model::channel::Message;
 use serenity::builder::{CreateEmbed, CreateMessage};
@@ -32,23 +37,61 @@ impl EventHandler for Handler {
                     .await
                     .unwrap()
                     .text()
+                    .await
+                    .unwrap();
+                let root = domparser::parse(body);
+                let nodes = root.get_elements_by_class_name(String::from("siderbarlook hide-on-print"));
+                let mut fields = vec![];
+                for n in nodes
+                {
+                    let parent = n.parent_element().unwrap();
+                    for child in parent.children()
+                    {
+                        let class_name = child.class_name();
+                        match class_name.as_str()
+                        {
+                            "title" =>
+                            {
+                                let txt = child.text();
+                                fields.push(("title", txt.to_owned(), true));
+                                println!("title: {txt}");
+                            },
+                            "trait" => 
+                            {
+                                let txt = child.text();
+                                fields.push(("trait", txt.to_owned(), true));
+                                println!("trait: {txt}");
+                            },
+                            _ =>
+                            {
+                                let txt = child.text();
+                                println!("unknown type: {class_name}: {txt}");
+                            },
+                        }
+                    }
+                }
+                drop(root);
+                drop(nodes);
+                let embed = CreateEmbed::new()
+                    .fields(fields.clone());
+                let builder = CreateMessage::new()
+                    .embed(embed);
+                let msg = msg.channel_id
+                    .send_message(&ctx.http, builder)
                     .await;
-                println!("body = {body:?}");
+                if let Err(why) = msg {
+                    println!("Error sending message: {why:?}");
+                }
             }
-
-
-            //get page , look for <div class="siderbarlook hide-on-print">
-            // if let Err(why) = msg.channel_id.say(&ctx.http, "Pong!").await {
-            //     println!("Error sending message: {why:?}");
-            // }
         }
     }
 }
 
 #[tokio::main]
 async fn main() {
+    dotenv().ok();
     // Login with a bot token from the environment
-    let token = env::var("CLIENT_KEY").expect("Expected a token in the environment");
+    let token = env::var("PRIVATE_TOKEN").expect("Expected a token in the environment");
     // Set gateway intents, which decides what events the bot will be notified about
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
