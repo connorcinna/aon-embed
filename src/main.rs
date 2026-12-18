@@ -4,7 +4,6 @@ use dotenv::dotenv;
 
 use domparser;
 
-use serenity::all::ModelError::EmbedTooLarge;
 use serenity::async_trait;
 use serenity::model::channel::Message;
 use serenity::builder::{CreateEmbed, CreateMessage};
@@ -39,39 +38,7 @@ impl EventHandler for Handler {
                     .text()
                     .await
                     .unwrap();
-                let root = domparser::parse(body);
-                let nodes = root.get_elements_by_class_name(String::from("siderbarlook hide-on-print"));
-                let mut fields = vec![];
-                for n in nodes
-                {
-                    let parent = n.parent_element().unwrap();
-                    for child in parent.children()
-                    {
-                        let class_name = child.class_name();
-                        match class_name.as_str()
-                        {
-                            "title" =>
-                            {
-                                let txt = child.text();
-                                fields.push(("title", txt.to_owned(), true));
-                                println!("title: {txt}");
-                            },
-                            "trait" => 
-                            {
-                                let txt = child.text();
-                                fields.push(("trait", txt.to_owned(), true));
-                                println!("trait: {txt}");
-                            },
-                            _ =>
-                            {
-                                let txt = child.text();
-                                println!("unknown type: {class_name}: {txt}");
-                            },
-                        }
-                    }
-                }
-                drop(root);
-                drop(nodes);
+                let fields = parse_dom(body);
                 let embed = CreateEmbed::new()
                     .fields(fields.clone());
                 let builder = CreateMessage::new()
@@ -85,6 +52,42 @@ impl EventHandler for Handler {
             }
         }
     }
+}
+
+fn parse_dom(body: String) -> Vec<(&'static str, String, bool)>
+{
+    let root = domparser::parse(body);
+    let nodes = root.get_elements_by_class_name(String::from("siderbarlook hide-on-print"));
+    let mut fields = vec![];
+    for n in nodes
+    {
+        let parent = n.parent_element().unwrap();
+        for child in parent.children()
+        {
+            let class_name = child.class_name();
+            match class_name.as_str()
+            {
+                "title" =>
+                {
+                    let txt = child.text();
+                    fields.push(("title", txt.to_owned(), true));
+                    println!("title: {txt}");
+                },
+                "trait" => 
+                {
+                    let txt = child.text();
+                    fields.push(("trait", txt.to_owned(), true));
+                    println!("trait: {txt}");
+                },
+                _ =>
+                {
+                    let txt = child.text();
+                    println!("unknown type: {class_name}: {txt}");
+                },
+            }
+        }
+    }
+    fields
 }
 
 #[tokio::main]
