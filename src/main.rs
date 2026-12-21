@@ -4,8 +4,9 @@ use dotenv::dotenv;
 
 use domparser;
 
+use serenity::all::Color;
 use serenity::async_trait;
-use serenity::model::channel::Message;
+use serenity::model::channel::{Message, Embed};
 use serenity::builder::{CreateEmbed, CreateMessage};
 use serenity::prelude::*;
 use regex::Regex;
@@ -38,9 +39,7 @@ impl EventHandler for Handler {
                     .text()
                     .await
                     .unwrap();
-                let fields = parse_dom(body);
-                let embed = CreateEmbed::new()
-                    .fields(fields.clone());
+                let embed = build_embed_from_dom(body);
                 let builder = CreateMessage::new()
                     .embed(embed);
                 let msg = msg.channel_id
@@ -54,40 +53,97 @@ impl EventHandler for Handler {
     }
 }
 
-fn parse_dom(body: String) -> Vec<(&'static str, String, bool)>
+fn walk_tree<'a>(dom: &domparser::DomNode, fields: & mut Vec<(&'static str, String, bool)>)
+{
+    for child in dom.child_nodes()
+    {
+        match child.node_type()
+        {
+            1 =>  // Element
+            {
+                let class_name = child.class_name();
+                match class_name.as_str()
+                {
+                    "title" =>
+                    {
+                        println!("title");
+                    }
+                    "trait" =>
+                    {
+                        println!("trait");
+                    }
+                    _ => 
+                    {
+                        //try matching a tag
+                        if let Some(tag_name) = child.tag_name()
+                        {
+                            match tag_name.as_str()
+                            {
+                                "HR" => 
+                                {
+                                    println!("HR");
+                                }
+                                "BR" =>
+                                {
+                                    println!("BR");
+                                }
+                                "IMG" =>
+                                {
+                                    //ignore
+                                }
+                                _ =>
+                                {
+                                    println!("unmatched tag_name: {tag_name}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            2 =>  // Attribute
+            {
+                let v = child.node_value().unwrap();
+                println!("NodeType Attribute: {v}");
+            }
+            3 =>  // Text
+            {
+                let v = child.node_value().unwrap();
+                println!("NodeType Text: {v}");
+            }
+            _ =>  // see [https://developer.mozilla.org/en-US/docs/Web/API/Node/nodeType] for the rest
+            {
+                println!("unmatched node type");
+                let v = child.node_value().unwrap();
+                println!("NodeType Text: {v}");
+            }
+        }
+        walk_tree(&child, fields)
+    }
+}
+
+fn build_embed_from_dom(body: String) -> CreateEmbed
 {
     let root = domparser::parse(body);
-    let nodes = root.get_elements_by_class_name(String::from("siderbarlook hide-on-print"));
-    let mut fields = vec![];
+    let title = root.title();
+    // looking for <h1 class="title">
+    let nodes = root.get_elements_by_class_name(String::from("title"));
+    let mut fields = Vec::new();
     for n in nodes
     {
-        let parent = n.parent_element().unwrap();
-        for child in parent.children()
+        if let Some(tag_name) = n.tag_name()
         {
-            let class_name = child.class_name();
-            match class_name.as_str()
+            if tag_name == "H1"
             {
-                "title" =>
-                {
-                    let txt = child.text();
-                    fields.push(("title", txt.to_owned(), true));
-                    println!("title: {txt}");
-                },
-                "trait" => 
-                {
-                    let txt = child.text();
-                    fields.push(("trait", txt.to_owned(), true));
-                    println!("trait: {txt}");
-                },
-                _ =>
-                {
-                    let txt = child.text();
-                    println!("unknown type: {class_name}: {txt}");
-                },
+                let parent = n.parent_element().unwrap();
+                walk_tree(&parent, &mut fields);
             }
         }
     }
-    fields
+
+    CreateEmbed::new()
+        .title(title)
+        .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
+        .fields(fields)
 }
 
 #[tokio::main]
