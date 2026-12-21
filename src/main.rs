@@ -9,9 +9,38 @@ use serenity::async_trait;
 use serenity::model::channel::{Message, Embed};
 use serenity::builder::{CreateEmbed, CreateMessage};
 use serenity::prelude::*;
+use std::collections::HashMap;
+use lazy_static::lazy_static;
+
 use regex::Regex;
 
 const AON_HEADER : &str = "https://2e.aonprd.com/";
+
+#[derive(Eq, Copy, Clone, Hash, PartialEq)]
+enum MarkdownType
+{
+    Italics,
+    Bold,
+    HTTPLinkTextToShow,
+    HTTPLinkURL,
+    SingleBlockQuote,
+    SingleBlockCode,
+}
+
+lazy_static! {
+    static ref MARKDOWN_MAP: HashMap<MarkdownType, (String, String)> = {
+        let mut map = HashMap::new();
+        map.insert(MarkdownType::Italics, (String::from("*"), String::from("*")));
+        map.insert(MarkdownType::Bold, (String::from("**"), String::from("**")));
+        map.insert(MarkdownType::HTTPLinkTextToShow, (String::from("["), String::from("]")));
+        map.insert(MarkdownType::HTTPLinkURL, (String::from("("), String::from(")")));
+        map.insert(MarkdownType::SingleBlockQuote, (String::from("\n> "), String::from("\n")));
+        map.insert(MarkdownType::SingleBlockCode, (String::from("`"), String::from("`")));
+        map
+    };
+}
+
+
 struct Handler;
 
 #[async_trait]
@@ -33,13 +62,13 @@ impl EventHandler for Handler {
             for (page_type, id) in results
             {
                 let url = AON_HEADER.to_owned() + page_type + "?" + "ID=" + id;
-                let body = reqwest::get(url)
+                let body = reqwest::get(&url)
                     .await
                     .unwrap()
                     .text()
                     .await
                     .unwrap();
-                let embed = build_embed_from_dom(body);
+                let embed = build_embed_from_dom(body, url);
                 let builder = CreateMessage::new()
                     .embed(embed);
                 let msg = msg.channel_id
@@ -53,7 +82,7 @@ impl EventHandler for Handler {
     }
 }
 
-fn walk_tree<'a>(dom: &domparser::DomNode, fields: & mut Vec<(&'static str, String, bool)>)
+fn walk_tree<'a>(dom: &domparser::DomNode, fields: &mut Vec<(&'static str, String, bool)>, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>)
 {
     for child in dom.child_nodes()
     {
@@ -66,11 +95,11 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: & mut Vec<(&'static str, Stri
                 {
                     "title" =>
                     {
-                        println!("title");
+                        markdown.push(MarkdownType::SingleBlockQuote);
                     }
                     "trait" =>
                     {
-                        println!("trait");
+                        markdown.push(MarkdownType::SingleBlockCode);
                     }
                     _ => 
                     {
@@ -81,18 +110,41 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: & mut Vec<(&'static str, Stri
                             {
                                 "HR" => 
                                 {
-                                    println!("HR");
+                                    desc.push(String::from("\n         ----------------------------------         \n"));
                                 }
                                 "BR" =>
                                 {
-                                    println!("BR");
+                                    desc.push(String::from("\n"));
                                 }
                                 "IMG" =>
                                 {
                                     //ignore
                                 }
+                                "SPAN" =>
+                                {
+                                    desc.push(String::from(" "));
+                                }
+                                "A" =>
+                                {
+                                    //TODO need better way to handle markdown to support links
+                                    // if let Some(href) = child.get_attribute(String::from("href"))
+                                    // {
+                                    //     markdown.push(MarkdownType::HTTPLinkTextToShow);
+                                    //     markdown.push(MarkdownType::HTTPLinkURL);
+                                    //     desc.push(format!("{AON_HEADER}{href}"));
+                                    // }
+                                }
+                                "B" =>
+                                {
+                                    markdown.push(MarkdownType::Bold);
+                                }
+                                "I" =>
+                                {
+                                    markdown.push(MarkdownType::Italics);
+                                }
                                 _ =>
                                 {
+                                    // desc.push(String::from(" "));
                                     println!("unmatched tag_name: {tag_name}");
                                 }
                             }
@@ -108,7 +160,22 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: & mut Vec<(&'static str, Stri
             3 =>  // Text
             {
                 let v = child.node_value().unwrap();
-                println!("NodeType Text: {v}");
+                if !markdown.is_empty()
+                {
+                    for c in &mut * markdown
+                    {
+                        let modifier = MARKDOWN_MAP.get(c).unwrap();
+                        desc.push(modifier.0.clone());
+                        desc.push(v.clone());
+                        desc.push(modifier.1.clone());
+                    }
+                }
+                else
+                {
+                    println!("no modifiers: {v}");
+                    desc.push(v);
+                }
+                markdown.clear();
             }
             _ =>  // see [https://developer.mozilla.org/en-US/docs/Web/API/Node/nodeType] for the rest
             {
@@ -117,17 +184,18 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: & mut Vec<(&'static str, Stri
                 println!("NodeType Text: {v}");
             }
         }
-        walk_tree(&child, fields)
+        walk_tree(&child, fields, desc, markdown)
     }
 }
 
-fn build_embed_from_dom(body: String) -> CreateEmbed
+fn build_embed_from_dom(body: String, url: String) -> CreateEmbed
 {
     let root = domparser::parse(body);
     let title = root.title();
     // looking for <h1 class="title">
     let nodes = root.get_elements_by_class_name(String::from("title"));
     let mut fields = Vec::new();
+    let mut full_description = String::new();
     for n in nodes
     {
         if let Some(tag_name) = n.tag_name()
@@ -135,14 +203,22 @@ fn build_embed_from_dom(body: String) -> CreateEmbed
             if tag_name == "H1"
             {
                 let parent = n.parent_element().unwrap();
-                walk_tree(&parent, &mut fields);
+                let mut desc = Vec::new();
+                let mut markdown = Vec::new();
+                walk_tree(&parent, &mut fields, &mut desc, &mut markdown);
+                for s in desc
+                {
+                    full_description = full_description + &s;
+                }
             }
         }
     }
 
     CreateEmbed::new()
         .title(title)
+        .url(url)
         .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
+        .description(full_description)
         .fields(fields)
 }
 

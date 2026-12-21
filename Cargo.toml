@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 domparser = "0.0.7"
 dotenv = "0.15.0"
+lazy_static = "1.5.1"
 regex = "1.13.2"
 reqwest = "0.13.5"
 serenity = "0.12.5"
