@@ -125,6 +125,7 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
 {
     for child in dom.child_nodes()
     {
+        let mut link_found = false;
         match child.node_type()
         {
             1 =>  // Element
@@ -174,12 +175,21 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                                 "A" =>
                                 {
                                     //TODO need better way to handle markdown to support links
-                                    // if let Some(href) = child.get_attribute(String::from("href"))
-                                    // {
-                                    //     markdown.push(MarkdownType::HTTPLinkTextToShow);
-                                    //     markdown.push(MarkdownType::HTTPLinkURL);
-                                    //     desc.push(format!("{AON_HEADER}{href}"));
-                                    // }
+                                    if let Some(href) = child.get_attribute(String::from("href"))
+                                    {
+                                        link_found = true;
+                                        markdown.push(MarkdownType::HTTPLinkTextToShow);
+                                        markdown.push(MarkdownType::HTTPLinkURL);
+                                        let text = child.text();
+                                        desc.push(format!("{AON_HEADER}{href}"));
+                                        desc.push(format!("{MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().0}
+                                                {text}
+                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().1}
+                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().0}
+                                                {AON_HEADER}
+                                                {href}
+                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().1}"));
+                                    }
                                 }
                                 "B" =>
                                 {
