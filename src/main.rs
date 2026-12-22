@@ -15,8 +15,9 @@ use lazy_static::lazy_static;
 use regex::Regex;
 
 const AON_HEADER : &str = "https://2e.aonprd.com/";
+const RESOURCES_HEADER : &str = "https://michael.johnyburd.com/systems/pf2e/icons/";
 
-#[derive(Eq, Copy, Clone, Hash, PartialEq)]
+#[derive(Eq, Copy, Clone, Hash, PartialEq, Debug)]
 enum MarkdownType
 {
     Italics,
@@ -34,7 +35,7 @@ lazy_static! {
         map.insert(MarkdownType::Bold, (String::from("**"), String::from("**")));
         map.insert(MarkdownType::HTTPLinkTextToShow, (String::from("["), String::from("]")));
         map.insert(MarkdownType::HTTPLinkURL, (String::from("("), String::from(")")));
-        map.insert(MarkdownType::SingleBlockQuote, (String::from("\n> "), String::from("\n")));
+        map.insert(MarkdownType::SingleBlockQuote, (String::from("\n> "), String::from(" \n")));
         map.insert(MarkdownType::SingleBlockCode, (String::from("`"), String::from("`")));
         map
     };
@@ -68,7 +69,7 @@ impl EventHandler for Handler {
                     .text()
                     .await
                     .unwrap();
-                let embed = build_embed_from_dom(body, url);
+                let embed = build_embed(body, url, page_type).await;
                 let builder = CreateMessage::new()
                     .embed(embed);
                 let msg = msg.channel_id
@@ -82,7 +83,57 @@ impl EventHandler for Handler {
     }
 }
 
-fn walk_tree<'a>(dom: &domparser::DomNode, fields: &mut Vec<(&'static str, String, bool)>, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>)
+async fn build_embed(body: String, url: String, page_type: &str) -> CreateEmbed
+{
+    let title_description = build_text(body);
+    let img = get_icon_resource(page_type, &title_description.0).await;
+    if let Ok(img_url) = img
+    {
+        CreateEmbed::new()
+            .title(title_description.0)
+            .url(url)
+            .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
+            .description(title_description.1)
+            .image(img_url)
+    } 
+    else 
+    {
+        CreateEmbed::new()
+            .title(title_description.0)
+            .url(url)
+            .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
+            .description(title_description.1)
+    }
+}
+
+fn build_text(body: String) -> (String, String)
+{
+    let root = domparser::parse(body);
+    let title = root.title();
+    // looking for <h1 class="title">
+    let nodes = root.get_elements_by_class_name(String::from("title"));
+    let mut full_description = String::new();
+    for n in nodes
+    {
+        if let Some(tag_name) = n.tag_name()
+        {
+            if tag_name == "H1"
+            {
+                let parent = n.parent_element().unwrap();
+                let mut desc = Vec::new();
+                let mut markdown = Vec::new();
+                walk_tree(&parent, &mut desc, &mut markdown);
+                for s in desc
+                {
+                    full_description = full_description + &s;
+                }
+            }
+        }
+    }
+    return (title, full_description);
+}
+
+fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>)
 {
     for child in dom.child_nodes()
     {
@@ -144,7 +195,6 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: &mut Vec<(&'static str, Strin
                                 }
                                 _ =>
                                 {
-                                    // desc.push(String::from(" "));
                                     println!("unmatched tag_name: {tag_name}");
                                 }
                             }
@@ -172,7 +222,6 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: &mut Vec<(&'static str, Strin
                 }
                 else
                 {
-                    println!("no modifiers: {v}");
                     desc.push(v);
                 }
                 markdown.clear();
@@ -184,43 +233,30 @@ fn walk_tree<'a>(dom: &domparser::DomNode, fields: &mut Vec<(&'static str, Strin
                 println!("NodeType Text: {v}");
             }
         }
-        walk_tree(&child, fields, desc, markdown)
+        walk_tree(&child, desc, markdown)
     }
 }
 
-fn build_embed_from_dom(body: String, url: String) -> CreateEmbed
+async fn get_icon_resource(page_type: &str, title: &String) -> Result<String, reqwest::Error>
 {
-    let root = domparser::parse(body);
-    let title = root.title();
-    // looking for <h1 class="title">
-    let nodes = root.get_elements_by_class_name(String::from("title"));
-    let mut fields = Vec::new();
-    let mut full_description = String::new();
-    for n in nodes
+    //TODO fuzzy search on the resources somehow
+    let url = RESOURCES_HEADER.to_owned() + page_type + "/";
+    let response = reqwest::get(&url).await;
+    match response
     {
-        if let Some(tag_name) = n.tag_name()
+        Ok(r) =>
         {
-            if tag_name == "H1"
-            {
-                let parent = n.parent_element().unwrap();
-                let mut desc = Vec::new();
-                let mut markdown = Vec::new();
-                walk_tree(&parent, &mut fields, &mut desc, &mut markdown);
-                for s in desc
-                {
-                    full_description = full_description + &s;
-                }
-            }
+            let response_url = r.url().to_owned().into();
+            return Ok(response_url);
+        }
+        Err(e) =>
+        {
+            return Err(e);
         }
     }
-
-    CreateEmbed::new()
-        .title(title)
-        .url(url)
-        .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
-        .description(full_description)
-        .fields(fields)
 }
+
+
 
 #[tokio::main]
 async fn main() {
