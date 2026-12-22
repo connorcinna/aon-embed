@@ -15,7 +15,6 @@ use lazy_static::lazy_static;
 use regex::Regex;
 
 const AON_HEADER : &str = "https://2e.aonprd.com/";
-const RESOURCES_HEADER : &str = "https://michael.johnyburd.com/systems/pf2e/icons/";
 
 #[derive(Eq, Copy, Clone, Hash, PartialEq, Debug)]
 enum MarkdownType
@@ -26,6 +25,7 @@ enum MarkdownType
     HTTPLinkURL,
     SingleBlockQuote,
     SingleBlockCode,
+    BulletList,
 }
 
 lazy_static! {
@@ -37,6 +37,7 @@ lazy_static! {
         map.insert(MarkdownType::HTTPLinkURL, (String::from("("), String::from(")")));
         map.insert(MarkdownType::SingleBlockQuote, (String::from("\n> "), String::from(" \n")));
         map.insert(MarkdownType::SingleBlockCode, (String::from("`"), String::from("`")));
+        map.insert(MarkdownType::BulletList, (String::from("\n- "), String::from(" \n")));
         map
     };
 }
@@ -69,7 +70,7 @@ impl EventHandler for Handler {
                     .text()
                     .await
                     .unwrap();
-                let embed = build_embed(body, url, page_type).await;
+                let embed = build_embed(body, url, page_type.to_owned()).await;
                 let builder = CreateMessage::new()
                     .embed(embed);
                 let msg = msg.channel_id
@@ -83,27 +84,14 @@ impl EventHandler for Handler {
     }
 }
 
-async fn build_embed(body: String, url: String, page_type: &str) -> CreateEmbed
+async fn build_embed(body: String, url: String, page_type: String) -> CreateEmbed
 {
     let title_description = build_text(body);
-    let img = get_icon_resource(page_type, &title_description.0).await;
-    if let Ok(img_url) = img
-    {
-        CreateEmbed::new()
-            .title(title_description.0)
-            .url(url)
-            .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
-            .description(title_description.1)
-            .image(img_url)
-    } 
-    else 
-    {
-        CreateEmbed::new()
-            .title(title_description.0)
-            .url(url)
-            .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
-            .description(title_description.1)
-    }
+    CreateEmbed::new()
+        .title(title_description.0)
+        .url(url)
+        .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
+        .description(title_description.1)
 }
 
 fn build_text(body: String) -> (String, String)
@@ -152,6 +140,14 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                     {
                         markdown.push(MarkdownType::SingleBlockCode);
                     }
+                    "traituncommon" =>
+                    {
+
+                    }
+                    "trait-entry" =>
+                    {
+                        markdown.push(MarkdownType::BulletList);
+                    }
                     _ => 
                     {
                         //try matching a tag
@@ -193,6 +189,14 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                                 {
                                     markdown.push(MarkdownType::Italics);
                                 }
+                                "P" =>
+                                {
+                                    desc.push(String::from("\n"));
+                                }
+                                "DIV" =>
+                                {
+                                    //ignore
+                                }
                                 _ =>
                                 {
                                     println!("unmatched tag_name: {tag_name}");
@@ -212,11 +216,17 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                 let v = child.node_value().unwrap();
                 if !markdown.is_empty()
                 {
-                    for c in &mut * markdown
+                    let mut reverse_stack = markdown.clone();
+                    reverse_stack.reverse();
+                    for c in &* markdown
                     {
                         let modifier = MARKDOWN_MAP.get(c).unwrap();
                         desc.push(modifier.0.clone());
-                        desc.push(v.clone());
+                    }
+                    desc.push(v.clone());
+                    for c in &* reverse_stack
+                    {
+                        let modifier = MARKDOWN_MAP.get(c).unwrap();
                         desc.push(modifier.1.clone());
                     }
                 }
@@ -229,50 +239,24 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
             _ =>  // see [https://developer.mozilla.org/en-US/docs/Web/API/Node/nodeType] for the rest
             {
                 println!("unmatched node type");
-                let v = child.node_value().unwrap();
-                println!("NodeType Text: {v}");
             }
         }
         walk_tree(&child, desc, markdown)
     }
 }
 
-async fn get_icon_resource(page_type: &str, title: &String) -> Result<String, reqwest::Error>
-{
-    //TODO fuzzy search on the resources somehow
-    let url = RESOURCES_HEADER.to_owned() + page_type + "/";
-    let response = reqwest::get(&url).await;
-    match response
-    {
-        Ok(r) =>
-        {
-            let response_url = r.url().to_owned().into();
-            return Ok(response_url);
-        }
-        Err(e) =>
-        {
-            return Err(e);
-        }
-    }
-}
-
-
 
 #[tokio::main]
 async fn main() {
     dotenv().ok();
-    // Login with a bot token from the environment
     let token = env::var("PRIVATE_TOKEN").expect("Expected a token in the environment");
-    // Set gateway intents, which decides what events the bot will be notified about
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
         | GatewayIntents::MESSAGE_CONTENT;
 
-    // Create a new instance of the Client, logging in as a bot.
     let mut client =
         Client::builder(&token, intents).event_handler(Handler).await.expect("Err creating client");
 
-    // Start listening for events by starting a single shard
     if let Err(why) = client.start().await {
         println!("Client error: {why:?}");
     }
