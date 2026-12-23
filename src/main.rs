@@ -87,11 +87,13 @@ impl EventHandler for Handler {
 async fn build_embed(body: String, url: String, page_type: String) -> CreateEmbed
 {
     let title_description = build_text(body);
+    let desc = title_description.1;
+    println!("{desc}");
     CreateEmbed::new()
         .title(title_description.0)
         .url(url)
         .color(Color::from_rgb(0x4f, 0x2f, 0x2d))
-        .description(title_description.1)
+        .description(desc)
 }
 
 fn build_text(body: String) -> (String, String)
@@ -123,9 +125,9 @@ fn build_text(body: String) -> (String, String)
 
 fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>)
 {
+
     for child in dom.child_nodes()
     {
-        let mut link_found = false;
         match child.node_type()
         {
             1 =>  // Element
@@ -135,19 +137,28 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                 {
                     "title" =>
                     {
-                        markdown.push(MarkdownType::SingleBlockQuote);
+                        println!("MATCH: ELEMENT->title");
+                        let child_text = child.text();
+                        if child_text != "Traits"
+                        {
+                            markdown.push(MarkdownType::SingleBlockQuote);
+                        }
                     }
                     "trait" =>
                     {
+                        println!("MATCH: ELEMENT->trait");
                         markdown.push(MarkdownType::SingleBlockCode);
                     }
                     "traituncommon" =>
                     {
-
+                        println!("MATCH: ELEMENT->traituncommon");
+                        markdown.push(MarkdownType::SingleBlockCode);
                     }
                     "trait-entry" =>
                     {
-                        markdown.push(MarkdownType::BulletList);
+                        println!("MATCH: ELEMENT->trait-entry");
+                        // walk_tree(&child, desc, markdown);
+                        // continue;
                     }
                     _ => 
                     {
@@ -158,53 +169,62 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                             {
                                 "HR" => 
                                 {
+                                    println!("MATCH: ELEMENT->HR");
                                     desc.push(String::from("\n         ----------------------------------         \n"));
                                 }
                                 "BR" =>
                                 {
+                                    println!("MATCH: ELEMENT->BR");
                                     desc.push(String::from("\n"));
                                 }
                                 "IMG" =>
                                 {
+                                    println!("MATCH: ELEMENT->IMG");
                                     //ignore
                                 }
                                 "SPAN" =>
                                 {
+                                    println!("MATCH: ELEMENT->SPAN");
                                     desc.push(String::from(" "));
                                 }
                                 "A" =>
                                 {
-                                    //TODO need better way to handle markdown to support links
+                                    println!("MATCH: ELEMENT->A");
                                     if let Some(href) = child.get_attribute(String::from("href"))
                                     {
-                                        link_found = true;
-                                        markdown.push(MarkdownType::HTTPLinkTextToShow);
-                                        markdown.push(MarkdownType::HTTPLinkURL);
                                         let text = child.text();
-                                        desc.push(format!("{AON_HEADER}{href}"));
-                                        desc.push(format!("{MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().0}
-                                                {text}
-                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().1}
-                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().0}
-                                                {AON_HEADER}
-                                                {href}
-                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().1}"));
+                                        let text_wrapper_start = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().0;
+                                        let text_wrapper_end = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().1;
+                                        let link_wrapper_start = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().0;
+                                        let link_wrapper_end = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().1;
+                                        desc.push(format!("{text_wrapper_start}{text}{text_wrapper_end}{link_wrapper_start}{AON_HEADER}{href}{link_wrapper_end}"));
                                     }
                                 }
                                 "B" =>
                                 {
-                                    markdown.push(MarkdownType::Bold);
+                                    println!("MATCH: ELEMENT->B");
+                                    let bold_start = &MARKDOWN_MAP.get(&MarkdownType::Bold).unwrap().0;
+                                    let bold_end = &MARKDOWN_MAP.get(&MarkdownType::Bold).unwrap().1;
+                                    let text = child.text();
+                                    desc.push(format!("{bold_start}{text}{bold_end}"));
                                 }
                                 "I" =>
                                 {
-                                    markdown.push(MarkdownType::Italics);
+                                    println!("MATCH: ELEMENT->I");
+                                    let italics_start = &MARKDOWN_MAP.get(&MarkdownType::Italics).unwrap().0;
+                                    let italics_end = &MARKDOWN_MAP.get(&MarkdownType::Italics).unwrap().1;
+                                    let text = child.text();
+                                    desc.push(format!("{italics_start}{text}{italics_end}"));
                                 }
                                 "P" =>
                                 {
+                                    desc.push(child.text());
+                                    println!("MATCH: ELEMENT->P");
                                     desc.push(String::from("\n"));
                                 }
                                 "DIV" =>
                                 {
+                                    println!("MATCH: ELEMENT->DIV");
                                     //ignore
                                 }
                                 _ =>
@@ -218,40 +238,80 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
             }
             2 =>  // Attribute
             {
+                println!("MATCH: ATTRIBUTE");
                 let v = child.node_value().unwrap();
                 println!("NodeType Attribute: {v}");
             }
             3 =>  // Text
             {
                 let v = child.node_value().unwrap();
-                if !markdown.is_empty()
+                let parent_node = child.parent_node();
+                match parent_node
                 {
-                    let mut reverse_stack = markdown.clone();
-                    reverse_stack.reverse();
-                    for c in &* markdown
+                    Some(node) =>
                     {
-                        let modifier = MARKDOWN_MAP.get(c).unwrap();
-                        desc.push(modifier.0.clone());
+                        match node.tag_name().unwrap_or(String::from("")).as_ref()
+                        {
+                            //for these tags, we've already wrapped the text in markdown and pushed
+                            //it, so no need to process it again
+                            "B" =>
+                            {
+
+                            }
+                            "I" =>
+                            {
+
+                            }
+                            "P" =>
+                            {
+
+                            }
+                            "A" =>
+                            {
+
+                            }
+                            _ =>
+                            {
+                                desc.push(v);
+                            }
+
+                        }
                     }
-                    desc.push(v.clone());
-                    for c in &* reverse_stack
+                    None =>
                     {
-                        let modifier = MARKDOWN_MAP.get(c).unwrap();
-                        desc.push(modifier.1.clone());
+                        desc.push(v);
                     }
                 }
-                else
-                {
-                    desc.push(v);
-                }
-                markdown.clear();
+                // println!("MATCH: TEXT: {v}");
+                // if !markdown.is_empty()
+                // {
+                //     let mut reverse_stack = markdown.clone();
+                //     reverse_s
+                //     tack.reverse();
+                //     for c in &* markdown
+                //     {
+                //         let modifier = MARKDOWN_MAP.get(c).unwrap();
+                //         desc.push(modifier.0.clone());
+                //     }
+                //     desc.push(v.clone());
+                //     for c in &* reverse_stack
+                //     {
+                //         let modifier = MARKDOWN_MAP.get(c).unwrap();
+                //         desc.push(modifier.1.clone());
+                //     }
+                // }
+                // else
+                // {
+                //     desc.push(v);
+                // }
+                // markdown.clear();
             }
             _ =>  // see [https://developer.mozilla.org/en-US/docs/Web/API/Node/nodeType] for the rest
             {
                 println!("unmatched node type");
             }
         }
-        walk_tree(&child, desc, markdown)
+        walk_tree(&child, desc, markdown);
     }
 }
 
