@@ -110,7 +110,8 @@ fn build_text(body: String) -> (String, String)
                 let parent = n.parent_element().unwrap();
                 let mut desc = Vec::new();
                 let mut markdown = Vec::new();
-                walk_tree(&parent, &mut desc, &mut markdown);
+                let mut href_link = String::new();
+                walk_tree(&parent, &mut desc, &mut markdown, &mut href_link);
                 for s in desc
                 {
                     full_description = full_description + &s;
@@ -121,11 +122,10 @@ fn build_text(body: String) -> (String, String)
     return (title, full_description);
 }
 
-fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>)
+fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>, href_link: &mut String)
 {
     for child in dom.child_nodes()
     {
-        let mut link_found = false;
         match child.node_type()
         {
             1 =>  // Element
@@ -174,21 +174,22 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                                 }
                                 "A" =>
                                 {
-                                    //TODO need better way to handle markdown to support links
+                                    // //TODO need better way to handle markdown to support links
                                     if let Some(href) = child.get_attribute(String::from("href"))
                                     {
-                                        link_found = true;
-                                        markdown.push(MarkdownType::HTTPLinkTextToShow);
-                                        markdown.push(MarkdownType::HTTPLinkURL);
-                                        let text = child.text();
-                                        desc.push(format!("{AON_HEADER}{href}"));
-                                        desc.push(format!("{MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().0}
-                                                {text}
-                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().1}
-                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().0}
-                                                {AON_HEADER}
-                                                {href}
-                                                {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().1}"));
+                                        println!("some href found: {href}");
+                                        *href_link = href;
+                                        // markdown.push(MarkdownType::HTTPLinkTextToShow);
+                                        // markdown.push(MarkdownType::HTTPLinkURL);
+                                        // let text = child.text();
+                                        // desc.push(format!("{AON_HEADER}{href}"));
+                                        // desc.push(format!("{MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().0}
+                                        //         {text}
+                                        //         {MARKDOWN_MAP.get(MarkdownType::HTTPLinkTextToShow).unwrap().1}
+                                        //         {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().0}
+                                        //         {AON_HEADER}
+                                        //         {href}
+                                        //         {MARKDOWN_MAP.get(MarkdownType::HTTPLinkURL).unwrap().1}"));
                                     }
                                 }
                                 "B" =>
@@ -233,7 +234,22 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                         let modifier = MARKDOWN_MAP.get(c).unwrap();
                         desc.push(modifier.0.clone());
                     }
-                    desc.push(v.clone());
+                    if ! &href_link.is_empty()
+                    {
+                        let link_text = v.clone();
+                        let link_url = format!("{AON_HEADER}{href_link}");
+                        println!("text: {link_text} link: {link_url}");
+                        let link_text_open = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().0;
+                        let link_text_close = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().1;
+                        let link_url_open = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().0;
+                        let link_url_close = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().1;
+                        desc.push(format!("{link_text_open}{link_text}{link_text_close}{link_url_open}{link_url}{link_url_close}"));
+                        *href_link = String::new();
+                    }
+                    else 
+                    {
+                        desc.push(v.clone());
+                    }
                     for c in &* reverse_stack
                     {
                         let modifier = MARKDOWN_MAP.get(c).unwrap();
@@ -251,7 +267,7 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                 println!("unmatched node type");
             }
         }
-        walk_tree(&child, desc, markdown)
+        walk_tree(&child, desc, markdown, href_link)
     }
 }
 
