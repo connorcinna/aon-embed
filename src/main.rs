@@ -125,7 +125,6 @@ fn build_text(body: String) -> (String, String)
 
 fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mut Vec<MarkdownType>)
 {
-
     for child in dom.child_nodes()
     {
         match child.node_type()
@@ -138,27 +137,33 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                     "title" =>
                     {
                         println!("MATCH: ELEMENT->title");
-                        let child_text = child.text();
-                        if child_text != "Traits"
+                        let blockquote_start = &MARKDOWN_MAP.get(&MarkdownType::SingleBlockQuote).unwrap().0;
+                        let blockquote_end = &MARKDOWN_MAP.get(&MarkdownType::SingleBlockQuote).unwrap().1;
+                        let text = child.text();
+                        if text != "Traits"
                         {
-                            markdown.push(MarkdownType::SingleBlockQuote);
+                            desc.push(format!("{blockquote_start}{text}{blockquote_end}"));
                         }
                     }
                     "trait" =>
                     {
                         println!("MATCH: ELEMENT->trait");
-                        markdown.push(MarkdownType::SingleBlockCode);
+                        let blockcode_start = &MARKDOWN_MAP.get(&MarkdownType::SingleBlockCode).unwrap().0;
+                        let blockcode_end = &MARKDOWN_MAP.get(&MarkdownType::SingleBlockCode).unwrap().1;
+                        let text = child.text();
+                        desc.push(format!("{blockcode_start}{text}{blockcode_end}"));
                     }
                     "traituncommon" =>
                     {
                         println!("MATCH: ELEMENT->traituncommon");
-                        markdown.push(MarkdownType::SingleBlockCode);
+                        let blockquote_start = &MARKDOWN_MAP.get(&MarkdownType::SingleBlockQuote).unwrap().0;
+                        let blockquote_end = &MARKDOWN_MAP.get(&MarkdownType::SingleBlockQuote).unwrap().1;
+                        let text = child.text();
+                        desc.push(format!("{blockquote_start}{text}{blockquote_end}"));
                     }
                     "trait-entry" =>
                     {
                         println!("MATCH: ELEMENT->trait-entry");
-                        // walk_tree(&child, desc, markdown);
-                        // continue;
                     }
                     _ => 
                     {
@@ -193,11 +198,14 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                                     if let Some(href) = child.get_attribute(String::from("href"))
                                     {
                                         let text = child.text();
-                                        let text_wrapper_start = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().0;
-                                        let text_wrapper_end = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().1;
-                                        let link_wrapper_start = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().0;
-                                        let link_wrapper_end = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().1;
-                                        desc.push(format!("{text_wrapper_start}{text}{text_wrapper_end}{link_wrapper_start}{AON_HEADER}{href}{link_wrapper_end}"));
+                                        if !text.is_empty()
+                                        {
+                                            let text_wrapper_start = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().0;
+                                            let text_wrapper_end = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkTextToShow).unwrap().1;
+                                            let link_wrapper_start = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().0;
+                                            let link_wrapper_end = &MARKDOWN_MAP.get(&MarkdownType::HTTPLinkURL).unwrap().1;
+                                            desc.push(format!("{text_wrapper_start}{text}{text_wrapper_end}{link_wrapper_start}{AON_HEADER}{href}{link_wrapper_end}"));
+                                        }
                                     }
                                 }
                                 "B" =>
@@ -272,9 +280,31 @@ fn walk_tree<'a>(dom: &domparser::DomNode, desc: &mut Vec<String>, markdown: &mu
                             }
                             _ =>
                             {
-                                desc.push(v);
-                            }
+                                let class_name = child.class_name();
+                                match class_name.as_str()
+                                {
+                                    "title" =>
+                                    {
 
+                                    }
+                                    "trait" =>
+                                    {
+
+                                    }
+                                    "traituncommon" =>
+                                    {
+
+                                    }
+                                    "trait-entry" =>
+                                    {
+
+                                    }
+                                    _ => 
+                                    {
+                                        desc.push(v);
+                                    }
+                                }
+                            }
                         }
                     }
                     None =>
